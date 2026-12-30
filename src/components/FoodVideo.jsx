@@ -1,5 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
-import { FALLBACK_FOOD_IMAGE, isPlayableVideoUrl } from "../data/menuData";
+import {
+  FALLBACK_FOOD_IMAGE,
+  isPlayableVideoUrl,
+  resolveMediaUrl,
+} from "../data/menuData";
 import { ExpandIcon, PlayIcon, VolumeOffIcon } from "./Icons";
 
 export default function FoodVideo({
@@ -14,12 +18,17 @@ export default function FoodVideo({
   const [isPlaying, setIsPlaying] = useState(false);
   const [hasError, setHasError] = useState(false);
   const [previewNotice, setPreviewNotice] = useState(false);
-  const [posterSrc, setPosterSrc] = useState(poster || FALLBACK_FOOD_IMAGE);
+  const [posterSrc, setPosterSrc] = useState(
+    resolveMediaUrl(poster, FALLBACK_FOOD_IMAGE)
+  );
 
-  const hasValidVideo = isPlayableVideoUrl(videoUrl) && !hasError;
+  const resolvedVideoSrc = isPlayableVideoUrl(videoUrl)
+    ? resolveMediaUrl(videoUrl, "")
+    : "";
+  const hasValidVideo = Boolean(resolvedVideoSrc) && !hasError;
 
   useEffect(() => {
-    setPosterSrc(poster || FALLBACK_FOOD_IMAGE);
+    setPosterSrc(resolveMediaUrl(poster, FALLBACK_FOOD_IMAGE));
     setHasError(false);
     setIsPlaying(false);
     setPreviewNotice(false);
@@ -76,7 +85,7 @@ export default function FoodVideo({
           <video
             ref={videoRef}
             className="food-video-element"
-            src={videoUrl.trim()}
+            src={resolvedVideoSrc}
             poster={posterSrc}
             muted
             playsInline

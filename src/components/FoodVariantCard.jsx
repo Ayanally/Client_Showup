@@ -1,5 +1,9 @@
-import React, { useState } from "react";
-import { FALLBACK_FOOD_IMAGE, formatINR } from "../data/menuData";
+import React, { useEffect, useState } from "react";
+import {
+  FALLBACK_FOOD_IMAGE,
+  formatINR,
+  resolveMediaUrl,
+} from "../data/menuData";
 import { CheckIcon, SparkStarIcon } from "./Icons";
 
 export default function FoodVariantCard({
@@ -9,9 +13,15 @@ export default function FoodVariantCard({
   isChefSpecial = false,
   onSelect,
 }) {
-  const [imgSrc, setImgSrc] = useState(
-    item.image || fallbackImage || FALLBACK_FOOD_IMAGE
+  const resolvedInitial = resolveMediaUrl(
+    item.image || fallbackImage,
+    FALLBACK_FOOD_IMAGE
   );
+  const [imgSrc, setImgSrc] = useState(resolvedInitial);
+
+  useEffect(() => {
+    setImgSrc(resolveMediaUrl(item.image || fallbackImage, FALLBACK_FOOD_IMAGE));
+  }, [item.image, fallbackImage]);
 
   return (
     <button

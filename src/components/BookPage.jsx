@@ -11,6 +11,7 @@ export default function BookPage({
   chefSpecialId,
   isBookmarked,
   onToggleBookmark,
+  showNutrition = true,
   isActive,
 }) {
   const selectedItem =
@@ -63,7 +64,7 @@ export default function BookPage({
         onSelectItem={(itemId) => onSelectItem(category.id, itemId)}
       />
 
-      <NutritionPanel item={selectedItem} />
+      {showNutrition && <NutritionPanel item={selectedItem} />}
     </article>
   );
 }

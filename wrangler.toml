@@ -1,0 +1,20 @@
+name = "one4all-client"
+compatibility_date = "2025-12-01"
+pages_build_output_dir = "./dist"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "one4all-db"
+database_id = "59dce477-070e-485f-960e-7a2567beb203"
+migrations_dir = "migrations"
+
+[vars]
+ENVIRONMENT = "production"
+# Free-tier safety caps below Upstash Blob's 1 GB storage / 2,000 monthly write ops limits
+BLOB_MAX_STORAGE_MB = "950"
+BLOB_MAX_MONTHLY_OPS = "1800"
+BLOB_WARN_THRESHOLD_PCT = "80"
+# Override secrets in Cloudflare Dashboard or .dev.vars (never commit real secrets here):
+# ADMIN_TOKEN_SECRET = "..."
+# UPSTASH_BLOB_TOKEN = "..."
+# TURNSTILE_SECRET_KEY = "..."

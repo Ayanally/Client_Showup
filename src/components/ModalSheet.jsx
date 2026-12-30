@@ -11,9 +11,13 @@ export default function ModalSheet({
   cartItems,
   onUpdateQuantity,
   onClearCart,
+  onShowOrderSheet,
+  activeSession,
+  onOpenReview,
   bookmarkedCategories,
   reservation,
   onSubmitReservation,
+  bookingEnabled = true,
   soundEnabled,
   onToggleSound,
 }) {
@@ -239,7 +243,9 @@ export default function ModalSheet({
                 Confirm Table Preview
               </button>
               <p className="sheet-footnote">
-                Frontend reservation preview — no payment or live booking charge.
+                {bookingEnabled
+                  ? "Saves table reservation to the cafe database."
+                  : "Table booking backend coming soon — walk right in and scan at your table."}
               </p>
             </form>
           )}
@@ -263,7 +269,7 @@ export default function ModalSheet({
                 {cartItems.length === 0 ? (
                   <p className="empty-state-copy">
                     Your tray is empty. Select a dish inside the cookbook and tap
-                    Order to preview your selection here.
+                    Add to Tray to build your Table Order Sheet.
                   </p>
                 ) : (
                   <div className="tray-list">
@@ -296,9 +302,31 @@ export default function ModalSheet({
                       <span>Estimated Total</span>
                       <strong>{formatINR(subtotal)}</strong>
                     </div>
+                    <button
+                      type="button"
+                      className="sheet-primary-btn"
+                      onClick={onShowOrderSheet}
+                    >
+                      Show to Staff (Order Sheet)
+                    </button>
                     <p className="sheet-footnote">
-                      Frontend ordering preview — ready for cart checkout &amp; payment integration.
+                      Show your order sheet at the counter and pay as usual.
                     </p>
+                  </div>
+                )}
+
+                {activeSession && !activeSession.rated && (
+                  <div className="tray-rate-box">
+                    <button
+                      type="button"
+                      className="review-route-btn review-route-btn--google"
+                      onClick={() => {
+                        onClose();
+                        onOpenReview();
+                      }}
+                    >
+                      Rate the items (#{activeSession.shortCode})
+                    </button>
                   </div>
                 )}
               </div>

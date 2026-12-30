@@ -8,11 +8,23 @@ const NAV_ITEMS = [
   { id: "account", label: "Account", Icon: UserIcon },
 ];
 
-export default function BottomNavigation({ activeTab, onSelectTab }) {
+export default function BottomNavigation({
+  activeTab,
+  onSelectTab,
+  bookingEnabled = false,
+}) {
+  const visibleItems = bookingEnabled
+    ? NAV_ITEMS
+    : NAV_ITEMS.filter((item) => item.id !== "book");
+
   return (
     <div className="bottom-nav-dock">
-      <nav className="bottom-nav-pill" aria-label="Primary bottom navigation">
-        {NAV_ITEMS.map(({ id, label, Icon }) => {
+      <nav
+        className="bottom-nav-pill"
+        aria-label="Primary bottom navigation"
+        style={{ gridTemplateColumns: `repeat(${visibleItems.length}, 1fr)` }}
+      >
+        {visibleItems.map(({ id, label, Icon }) => {
           const isActive = activeTab === id;
           return (
             <button

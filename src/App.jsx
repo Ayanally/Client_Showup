@@ -1,14 +1,53 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { menuData } from "./data/menuData";
+import { menuData as fallbackMenuData } from "./data/menuData";
 import { useChefSpecial } from "./utils/chefSpecial";
+import { navigateToPath, parseAppRoute } from "./utils/routing";
+import { initClientMonitoring } from "./utils/monitoring";
+import {
+  createOrUpdateSession,
+  fetchCafeMenu,
+  submitReservation,
+  trackAnalyticsEvent,
+} from "./services/api";
 import Header from "./components/Header";
 import DigitalBook from "./components/DigitalBook";
 import OrderButton from "./components/OrderButton";
 import BottomNavigation from "./components/BottomNavigation";
 import Toast from "./components/Toast";
 import ModalSheet from "./components/ModalSheet";
+import OrderSheetModal from "./components/OrderSheetModal";
+import ReviewModal from "./components/ReviewModal";
+import AdminDashboard from "./components/AdminDashboard";
 
 const SOUND_STORAGE_KEY = "one4all_page_sound";
+const REVIEW_REMINDER_DELAY_MS = 15 * 60 * 1000;
+const REVIEW_REMINDER_MAX_AGE_MS = 3 * 60 * 60 * 1000;
+
+function getSessionStorageKey(slug) {
+  return `one4all_session_${slug}`;
+}
+
+function readStoredSession(slug) {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(getSessionStorageKey(slug));
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredSession(slug, session) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      getSessionStorageKey(slug),
+      JSON.stringify(session)
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 function readInitialSoundPreference() {
   if (typeof window === "undefined") return true;
@@ -20,28 +59,136 @@ function readInitialSoundPreference() {
   }
 }
 
-function buildInitialSelections() {
-  return menuData.reduce((acc, category) => {
+function buildInitialSelections(categories) {
+  return categories.reduce((acc, category) => {
     acc[category.id] = category.defaultItemId || category.items[0]?.id;
     return acc;
   }, {});
 }
 
 export default function App() {
+  const [route, setRoute] = useState(parseAppRoute);
+  const [cafeMeta, setCafeMeta] = useState({
+    slug: route.cafeSlug,
+    name: "One4All",
+    tagline: "Stop paying the wait tax.",
+    googlePlaceId: "",
+    whatsappNumber: "",
+    bookingEnabled: false,
+    nutritionEnabled: true,
+    chefSpecialId: null,
+  });
+  const [categories, setCategories] = useState(fallbackMenuData);
   const [activeCategoryIndex, setActiveCategoryIndex] = useState(0);
-  const [selectedItemsByCategory, setSelectedItemsByCategory] = useState(
-    buildInitialSelections
+  const [selectedItemsByCategory, setSelectedItemsByCategory] = useState(() =>
+    buildInitialSelections(fallbackMenuData)
   );
   const [bookmarkedCategories, setBookmarkedCategories] = useState({});
   const [cartItems, setCartItems] = useState([]);
+  const [activeSession, setActiveSession] = useState(() =>
+    readStoredSession(route.cafeSlug)
+  );
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [activeModal, setActiveModal] = useState(null);
+  const [isOrderSheetOpen, setIsOrderSheetOpen] = useState(false);
+  const [isReviewOpen, setIsReviewOpen] = useState(false);
   const [reservation, setReservation] = useState(null);
   const [toast, setToast] = useState(null);
   const [soundEnabled, setSoundEnabled] = useState(readInitialSoundPreference);
-  const { currentChefSpecialId } = useChefSpecial(menuData);
+
+  const { currentChefSpecialId: randomChefSpecialId } = useChefSpecial(categories);
+  const activeChefSpecialId = cafeMeta.chefSpecialId || randomChefSpecialId;
 
   const toastTimerRef = useRef(null);
+  const trackedSlugRef = useRef(null);
+
+  useEffect(() => {
+    initClientMonitoring(() => route.cafeSlug);
+  }, [route.cafeSlug]);
+
+  useEffect(() => {
+    const onPopState = () => setRoute(parseAppRoute());
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (route.view !== "menu") return;
+    let cancelled = false;
+
+    setActiveSession(readStoredSession(route.cafeSlug));
+
+    fetchCafeMenu(route.cafeSlug)
+      .then((res) => {
+        if (cancelled) return;
+        if (res?.cafe) {
+          setCafeMeta((prev) => ({ ...prev, ...res.cafe }));
+        }
+        if (Array.isArray(res?.categories) && res.categories.length > 0) {
+          setCategories(res.categories);
+          setActiveCategoryIndex(0);
+          setSelectedItemsByCategory(buildInitialSelections(res.categories));
+        }
+      })
+      .catch(() => {
+        // Static/offline fallback keeps local menuData active seamlessly
+      });
+
+    if (trackedSlugRef.current !== route.cafeSlug) {
+      trackedSlugRef.current = route.cafeSlug;
+      trackAnalyticsEvent({
+        cafeSlug: route.cafeSlug,
+        eventType: route.tableLabel ? "menu_scan" : "menu_view",
+        tableLabel: route.tableLabel,
+      });
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [route.view, route.cafeSlug, route.tableLabel]);
+
+  // Wake-up reminder only when returning to an already-open tab after eating
+  // (15 min – 3 hr window, once per unrated Order Sheet session — never on fresh open)
+  useEffect(() => {
+    if (route.view !== "menu" || typeof document === "undefined") return undefined;
+
+    const checkWakeupReview = (event) => {
+      if (event?.type === "pageshow" && !event.persisted) return;
+      if (document.visibilityState !== "visible") return;
+      const stored = readStoredSession(route.cafeSlug);
+      if (
+        !stored ||
+        stored.rated ||
+        stored.remindedAt ||
+        !Array.isArray(stored.items) ||
+        stored.items.length === 0 ||
+        !stored.orderedAt
+      ) {
+        return;
+      }
+
+      const elapsed = Date.now() - stored.orderedAt;
+      if (
+        elapsed >= REVIEW_REMINDER_DELAY_MS &&
+        elapsed <= REVIEW_REMINDER_MAX_AGE_MS
+      ) {
+        const nextSession = { ...stored, remindedAt: Date.now() };
+        saveStoredSession(route.cafeSlug, nextSession);
+        setActiveSession(nextSession);
+        setIsOrderSheetOpen(false);
+        setActiveModal(null);
+        setIsReviewOpen(true);
+      }
+    };
+
+    document.addEventListener("visibilitychange", checkWakeupReview);
+    window.addEventListener("pageshow", checkWakeupReview);
+    return () => {
+      document.removeEventListener("visibilitychange", checkWakeupReview);
+      window.removeEventListener("pageshow", checkWakeupReview);
+    };
+  }, [route.view, route.cafeSlug]);
 
   useEffect(() => {
     return () => {
@@ -61,8 +208,9 @@ export default function App() {
     }, 3600);
   }, []);
 
-  const activeCategory = menuData[activeCategoryIndex];
+  const activeCategory = categories[activeCategoryIndex] || categories[0];
   const activeSelectedItem = useMemo(() => {
+    if (!activeCategory) return null;
     const selectedId = selectedItemsByCategory[activeCategory.id];
     return (
       activeCategory.items.find((item) => item.id === selectedId) ||
@@ -129,7 +277,7 @@ export default function App() {
         showTrayAction: true,
       });
     },
-    [activeCategory.id, showToast]
+    [activeCategory?.id, activeCategory?.name, showToast]
   );
 
   const handleUpdateQuantity = useCallback((itemId, delta) => {
@@ -144,30 +292,107 @@ export default function App() {
     );
   }, []);
 
-  const handleNavigate = useCallback((destination) => {
-    if (destination === "home") {
-      setActiveModal(null);
-      window.scrollTo({ top: 0, behavior: "smooth" });
-      return;
-    }
-    setActiveModal(destination);
-  }, []);
+  const handleShowOrderSheet = useCallback(async () => {
+    if (cartItems.length === 0) return;
+    const payloadItems = cartItems.map((entry) => ({
+      id: entry.id,
+      name: entry.name,
+      quantity: entry.quantity,
+    }));
 
-  const handleJumpToDish = useCallback((categoryIdx, itemId) => {
-    const targetCategory = menuData[categoryIdx];
-    if (!targetCategory) return;
-    setActiveCategoryIndex(categoryIdx);
-    if (itemId) {
-      setSelectedItemsByCategory((prev) => ({
-        ...prev,
-        [targetCategory.id]: itemId,
-      }));
+    let sessionData;
+    try {
+      const res = await createOrUpdateSession({
+        cafeSlug: cafeMeta.slug,
+        sessionId: activeSession?.sessionId,
+        tableLabel: route.tableLabel,
+        items: payloadItems,
+      });
+      sessionData = {
+        sessionId: res.sessionId,
+        shortCode: res.shortCode,
+        tableLabel: route.tableLabel,
+        items: payloadItems,
+        orderedAt: Date.now(),
+        rated: false,
+      };
+    } catch {
+      sessionData = {
+        sessionId:
+          activeSession?.sessionId ||
+          `local-${Math.random().toString(36).slice(2, 10)}`,
+        shortCode:
+          activeSession?.shortCode ||
+          String(Math.floor(1000 + Math.random() * 9000)),
+        tableLabel: route.tableLabel,
+        items: payloadItems,
+        orderedAt: Date.now(),
+        rated: false,
+      };
     }
-  }, []);
+
+    setActiveSession(sessionData);
+    saveStoredSession(cafeMeta.slug, sessionData);
+    setActiveModal(null);
+    setIsOrderSheetOpen(true);
+  }, [activeSession, cafeMeta.slug, cartItems, route.tableLabel]);
+
+  const handleMarkedRated = useCallback(
+    (ratings) => {
+      if (!activeSession) return;
+      const updated = { ...activeSession, rated: true, ratings };
+      setActiveSession(updated);
+      saveStoredSession(cafeMeta.slug, updated);
+    },
+    [activeSession, cafeMeta.slug]
+  );
+
+  const handleNavigate = useCallback(
+    (destination) => {
+      if (destination === "admin") {
+        setActiveModal(null);
+        setIsDrawerOpen(false);
+        navigateToPath(`/admin/${cafeMeta.slug}`);
+        return;
+      }
+      if (destination === "home") {
+        setActiveModal(null);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+      setActiveModal(destination);
+    },
+    [cafeMeta.slug]
+  );
+
+  const handleJumpToDish = useCallback(
+    (categoryIdx, itemId) => {
+      const targetCategory = categories[categoryIdx];
+      if (!targetCategory) return;
+      setActiveCategoryIndex(categoryIdx);
+      if (itemId) {
+        setSelectedItemsByCategory((prev) => ({
+          ...prev,
+          [targetCategory.id]: itemId,
+        }));
+      }
+    },
+    [categories]
+  );
 
   const handleSubmitReservation = useCallback(
-    (booking) => {
+    async (booking) => {
       setReservation(booking);
+      if (cafeMeta.bookingEnabled) {
+        await submitReservation({
+          cafeSlug: cafeMeta.slug,
+          guestName: booking.name,
+          partySize: booking.guests,
+          date: booking.date,
+          timeSlot: booking.time,
+          seating: booking.seating,
+        }).catch(() => {});
+      }
       showToast({
         title: "Table preview confirmed",
         itemName: `${booking.guests} guests · ${booking.time}`,
@@ -176,8 +401,12 @@ export default function App() {
         showTrayAction: false,
       });
     },
-    [showToast]
+    [cafeMeta.bookingEnabled, cafeMeta.slug, showToast]
   );
+
+  if (route.view === "admin") {
+    return <AdminDashboard cafeSlug={route.cafeSlug} />;
+  }
 
   const totalCartCount = cartItems.reduce(
     (sum, item) => sum + item.quantity,
@@ -204,18 +433,20 @@ export default function App() {
           onOpenCart={() => setActiveModal("account")}
           soundEnabled={soundEnabled}
           onToggleSound={handleToggleSound}
+          bookingEnabled={cafeMeta.bookingEnabled}
         />
 
         <main className="main-stage">
           <DigitalBook
-            categories={menuData}
+            categories={categories}
             activeIndex={activeCategoryIndex}
             onChangeCategory={setActiveCategoryIndex}
             selectedItemsByCategory={selectedItemsByCategory}
             onSelectItem={handleSelectItem}
-            chefSpecialId={currentChefSpecialId}
+            chefSpecialId={activeChefSpecialId}
             bookmarkedCategories={bookmarkedCategories}
             onToggleBookmark={handleToggleBookmark}
+            showNutrition={cafeMeta.nutritionEnabled}
             soundEnabled={soundEnabled}
           />
 
@@ -238,22 +469,45 @@ export default function App() {
       <BottomNavigation
         activeTab={activeBottomTab}
         onSelectTab={handleNavigate}
+        bookingEnabled={cafeMeta.bookingEnabled}
       />
 
       <ModalSheet
         activeModal={activeModal}
         onClose={() => setActiveModal(null)}
-        categories={menuData}
+        categories={categories}
         activeCategoryIndex={activeCategoryIndex}
         onJumpToDish={handleJumpToDish}
         cartItems={cartItems}
         onUpdateQuantity={handleUpdateQuantity}
         onClearCart={() => setCartItems([])}
+        onShowOrderSheet={handleShowOrderSheet}
+        activeSession={activeSession}
+        onOpenReview={() => setIsReviewOpen(true)}
         bookmarkedCategories={bookmarkedCategories}
         reservation={reservation}
         onSubmitReservation={handleSubmitReservation}
+        bookingEnabled={cafeMeta.bookingEnabled}
         soundEnabled={soundEnabled}
         onToggleSound={handleToggleSound}
+      />
+
+      <OrderSheetModal
+        isOpen={isOrderSheetOpen}
+        onClose={() => setIsOrderSheetOpen(false)}
+        cafeName={cafeMeta.name}
+        tableLabel={activeSession?.tableLabel || route.tableLabel}
+        shortCode={activeSession?.shortCode}
+        items={activeSession?.items || cartItems}
+        onOpenReview={() => setIsReviewOpen(true)}
+      />
+
+      <ReviewModal
+        isOpen={isReviewOpen}
+        onClose={() => setIsReviewOpen(false)}
+        cafe={cafeMeta}
+        session={activeSession}
+        onMarkedRated={handleMarkedRated}
       />
     </div>
   );

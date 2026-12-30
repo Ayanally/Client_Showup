@@ -14,6 +14,7 @@ export default function DigitalBook({
   chefSpecialId,
   bookmarkedCategories,
   onToggleBookmark,
+  showNutrition = true,
   soundEnabled = true,
 }) {
   const [turnState, setTurnState] = useState({
@@ -276,6 +277,7 @@ export default function DigitalBook({
               chefSpecialId={chefSpecialId}
               isBookmarked={Boolean(bookmarkedCategories[activeCategory.id])}
               onToggleBookmark={onToggleBookmark}
+              showNutrition={showNutrition}
               isActive={!turnState.isTurning}
             />
 

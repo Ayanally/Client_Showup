@@ -38,8 +38,55 @@ export function formatINR(amount) {
 
 const ASSET_BASE =
   (typeof import.meta !== "undefined" && import.meta.env?.BASE_URL) || "/";
+const API_BASE =
+  (typeof import.meta !== "undefined" &&
+    (import.meta.env?.VITE_API_BASE_URL || "").replace(/\/$/, "")) ||
+  "";
 
 export const FALLBACK_FOOD_IMAGE = `${ASSET_BASE}assets/noodles.jpg`;
+
+/**
+ * Resolves local relative paths, external CDN URLs (Upstash Blob / Cloudinary),
+ * and Google Drive share URLs into directly renderable image URLs.
+ */
+export function resolveMediaUrl(rawUrl, fallback = FALLBACK_FOOD_IMAGE) {
+  if (typeof rawUrl !== "string") return fallback;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return fallback;
+
+  const driveFileMatch = trimmed.match(
+    /drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/
+  );
+  if (driveFileMatch) {
+    return `https://drive.google.com/thumbnail?id=${driveFileMatch[1]}&sz=w1000`;
+  }
+
+  const driveOpenMatch = trimmed.match(
+    /drive\.google\.com\/(?:open|uc)\?[^#]*id=([a-zA-Z0-9_-]+)/
+  );
+  if (driveOpenMatch) {
+    return `https://drive.google.com/thumbnail?id=${driveOpenMatch[1]}&sz=w1000`;
+  }
+
+  if (
+    trimmed.startsWith("http://") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("data:") ||
+    trimmed.startsWith("blob:")
+  ) {
+    return trimmed;
+  }
+
+  if (trimmed.startsWith("/api/")) {
+    return `${API_BASE}${trimmed}`;
+  }
+
+  const cleanRel = trimmed.replace(/^\/+/, "");
+  if (ASSET_BASE !== "/" && trimmed.startsWith(ASSET_BASE)) {
+    return trimmed;
+  }
+  return `${ASSET_BASE}${cleanRel}`;
+}
 
 export const menuData = [
   {

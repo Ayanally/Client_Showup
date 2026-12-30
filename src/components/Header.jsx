@@ -9,10 +9,11 @@ import {
 
 const DRAWER_LINKS = [
   { id: "home", label: "Home", subtitle: "Open the digital cookbook" },
-  { id: "menu", label: "Explore Menu", subtitle: "Browse all 5 culinary chapters" },
+  { id: "menu", label: "Explore Menu", subtitle: "Browse all culinary chapters" },
   { id: "book", label: "Book a Table", subtitle: "Reserve your table without wait tax" },
   { id: "about", label: "About One4All", subtitle: "Our craft & zero-wait philosophy" },
   { id: "contact", label: "Contact", subtitle: "Kitchen hours, location & support" },
+  { id: "admin", label: "Cafe Admin", subtitle: "Manage menu, photos & ratings" },
 ];
 
 export default function Header({
@@ -24,7 +25,11 @@ export default function Header({
   onOpenCart,
   soundEnabled,
   onToggleSound,
+  bookingEnabled = false,
 }) {
+  const visibleLinks = bookingEnabled
+    ? DRAWER_LINKS
+    : DRAWER_LINKS.filter((link) => link.id !== "book");
   useEffect(() => {
     if (!isDrawerOpen) return undefined;
     const handleKeyDown = (event) => {
@@ -113,7 +118,7 @@ export default function Header({
         </div>
 
         <nav className="nav-drawer-list">
-          {DRAWER_LINKS.map((link, idx) => (
+          {visibleLinks.map((link, idx) => (
             <button
               key={link.id}
               type="button"
