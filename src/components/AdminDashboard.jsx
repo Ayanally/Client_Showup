@@ -80,6 +80,13 @@ export default function AdminDashboard({ cafeSlug }) {
   });
   const [newItemFile, setNewItemFile] = useState(null);
 
+  const [editingItemId, setEditingItemId] = useState("");
+  const [editItemDraft, setEditItemDraft] = useState({
+    name: "",
+    price: "",
+    description: "",
+  });
+
   const [settingsForm, setSettingsForm] = useState({
     name: "",
     tagline: "",
@@ -253,6 +260,49 @@ export default function AdminDashboard({ cafeSlug }) {
       () => updateAdminSettings(cafeSlug, settingsForm),
       "Cafe settings saved"
     );
+  };
+
+  const handleToggleSetting = async (field) => {
+    const nextVal = !settingsForm[field];
+    setSettingsForm((prev) => ({ ...prev, [field]: nextVal }));
+    const label =
+      field === "nutritionEnabled"
+        ? `Nutrition panel ${nextVal ? "shown" : "hidden"} on public menu`
+        : `Table booking ${nextVal ? "enabled" : "disabled"} on public menu`;
+    await runAdminAction(
+      () => updateAdminSettings(cafeSlug, { [field]: nextVal }),
+      label
+    );
+  };
+
+  const startEditingItem = (item) => {
+    if (editingItemId === item.id) {
+      setEditingItemId("");
+      return;
+    }
+    setEditingItemId(item.id);
+    setEditItemDraft({
+      name: item.name || "",
+      price: String(item.price || ""),
+      description: item.description || "",
+    });
+  };
+
+  const handleSaveEditedItem = async (e, item) => {
+    e.preventDefault();
+    const numericPrice = Number(editItemDraft.price);
+    if (!editItemDraft.name.trim() || !Number.isFinite(numericPrice) || numericPrice <= 0) {
+      flashStatus("Enter valid dish name and INR price");
+      return;
+    }
+    await runAdminAction(async () => {
+      await updateAdminItem(cafeSlug, item.id, {
+        name: editItemDraft.name.trim(),
+        price: Math.round(numericPrice),
+        description: editItemDraft.description.trim(),
+      });
+      setEditingItemId("");
+    }, `Saved ${editItemDraft.name.trim()}`);
   };
 
   const mediaAssets = data?.mediaAssets || [];
@@ -724,6 +774,15 @@ export default function AdminDashboard({ cafeSlug }) {
                             )}
                             <button
                               type="button"
+                              className={`pill-choice ${
+                                editingItemId === item.id ? "is-active" : ""
+                              }`}
+                              onClick={() => startEditingItem(item)}
+                            >
+                              {editingItemId === item.id ? "Cancel Edit" : "Edit Details"}
+                            </button>
+                            <button
+                              type="button"
                               className="pill-choice"
                               onClick={() => {
                                 const nextUrl = window.prompt(
@@ -740,6 +799,46 @@ export default function AdminDashboard({ cafeSlug }) {
                               Edit Photo URL
                             </button>
                           </div>
+                          {editingItemId === item.id && (
+                            <form
+                              className="admin-inline-edit-form"
+                              onSubmit={(e) => handleSaveEditedItem(e, item)}
+                            >
+                              <input
+                                type="text"
+                                className="form-input"
+                                placeholder="Dish name"
+                                value={editItemDraft.name}
+                                onChange={(e) =>
+                                  setEditItemDraft((p) => ({ ...p, name: e.target.value }))
+                                }
+                              />
+                              <input
+                                type="number"
+                                className="form-input"
+                                placeholder="Price (INR)"
+                                value={editItemDraft.price}
+                                onChange={(e) =>
+                                  setEditItemDraft((p) => ({ ...p, price: e.target.value }))
+                                }
+                              />
+                              <input
+                                type="text"
+                                className="form-input"
+                                placeholder="Short description"
+                                value={editItemDraft.description}
+                                onChange={(e) =>
+                                  setEditItemDraft((p) => ({
+                                    ...p,
+                                    description: e.target.value,
+                                  }))
+                                }
+                              />
+                              <button type="submit" className="pill-choice is-active">
+                                Save Dish Changes
+                              </button>
+                            </form>
+                          )}
                         </div>
                       );
                     })}
@@ -965,12 +1064,7 @@ export default function AdminDashboard({ cafeSlug }) {
                     className={`pill-choice ${
                       settingsForm.nutritionEnabled ? "is-active" : ""
                     }`}
-                    onClick={() =>
-                      setSettingsForm((p) => ({
-                        ...p,
-                        nutritionEnabled: !p.nutritionEnabled,
-                      }))
-                    }
+                    onClick={() => handleToggleSetting("nutritionEnabled")}
                   >
                     Nutrition Panel:{" "}
                     {settingsForm.nutritionEnabled ? "Shown" : "Hidden (Pilot)"}
@@ -980,17 +1074,15 @@ export default function AdminDashboard({ cafeSlug }) {
                     className={`pill-choice ${
                       settingsForm.bookingEnabled ? "is-active" : ""
                     }`}
-                    onClick={() =>
-                      setSettingsForm((p) => ({
-                        ...p,
-                        bookingEnabled: !p.bookingEnabled,
-                      }))
-                    }
+                    onClick={() => handleToggleSetting("bookingEnabled")}
                   >
                     Table Booking:{" "}
                     {settingsForm.bookingEnabled ? "Enabled" : "Disabled"}
                   </button>
                 </div>
+                <p className="admin-media-status">
+                  Toggles apply to the public menu immediately. Use the button below after editing text fields.
+                </p>
                 <button type="submit" className="sheet-primary-btn">
                   Save Cafe Settings
                 </button>

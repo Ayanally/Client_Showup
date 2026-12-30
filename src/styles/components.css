@@ -1989,6 +1989,15 @@
   background: #a11e0d;
 }
 
+.admin-inline-edit-form {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-warm);
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
 .admin-flash {
   padding: 10px 14px;
   border-radius: 12px;

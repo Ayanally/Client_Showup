@@ -29,7 +29,9 @@ async function requestJson(path, options = {}, timeoutMs = 8000) {
 }
 
 export async function fetchCafeMenu(slug) {
-  return requestJson(`/api/menu/${encodeURIComponent(slug)}`);
+  return requestJson(`/api/menu/${encodeURIComponent(slug)}`, {
+    cache: "no-store",
+  });
 }
 
 export async function createOrUpdateSession(payload) {
@@ -109,7 +111,9 @@ export async function adminLogout(slug) {
 }
 
 export async function fetchAdminDashboard(slug) {
-  return requestJson(`/api/admin/${encodeURIComponent(slug)}/dashboard`);
+  return requestJson(`/api/admin/${encodeURIComponent(slug)}/dashboard`, {
+    cache: "no-store",
+  });
 }
 
 export async function updateAdminSettings(slug, settings) {

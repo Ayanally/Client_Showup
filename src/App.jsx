@@ -59,9 +59,14 @@ function readInitialSoundPreference() {
   }
 }
 
-function buildInitialSelections(categories) {
+function mergeSelections(categories, prevSelections = {}) {
   return categories.reduce((acc, category) => {
-    acc[category.id] = category.defaultItemId || category.items[0]?.id;
+    const prevId = prevSelections[category.id];
+    const stillExists =
+      prevId && category.items.some((item) => item.id === prevId);
+    acc[category.id] = stillExists
+      ? prevId
+      : category.defaultItemId || category.items[0]?.id;
     return acc;
   }, {});
 }
@@ -81,7 +86,7 @@ export default function App() {
   const [categories, setCategories] = useState(fallbackMenuData);
   const [activeCategoryIndex, setActiveCategoryIndex] = useState(0);
   const [selectedItemsByCategory, setSelectedItemsByCategory] = useState(() =>
-    buildInitialSelections(fallbackMenuData)
+    mergeSelections(fallbackMenuData)
   );
   const [bookmarkedCategories, setBookmarkedCategories] = useState({});
   const [cartItems, setCartItems] = useState([]);
@@ -112,27 +117,33 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  useEffect(() => {
-    if (route.view !== "menu") return;
-    let cancelled = false;
-
-    setActiveSession(readStoredSession(route.cafeSlug));
-
-    fetchCafeMenu(route.cafeSlug)
-      .then((res) => {
-        if (cancelled) return;
+  const syncCafeMenu = useCallback(
+    async (slug) => {
+      try {
+        const res = await fetchCafeMenu(slug);
         if (res?.cafe) {
           setCafeMeta((prev) => ({ ...prev, ...res.cafe }));
         }
         if (Array.isArray(res?.categories) && res.categories.length > 0) {
           setCategories(res.categories);
-          setActiveCategoryIndex(0);
-          setSelectedItemsByCategory(buildInitialSelections(res.categories));
+          setActiveCategoryIndex((prev) =>
+            Math.min(prev, res.categories.length - 1)
+          );
+          setSelectedItemsByCategory((prev) =>
+            mergeSelections(res.categories, prev)
+          );
         }
-      })
-      .catch(() => {
+      } catch {
         // Static/offline fallback keeps local menuData active seamlessly
-      });
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (route.view !== "menu") return;
+    setActiveSession(readStoredSession(route.cafeSlug));
+    syncCafeMenu(route.cafeSlug);
 
     if (trackedSlugRef.current !== route.cafeSlug) {
       trackedSlugRef.current = route.cafeSlug;
@@ -143,10 +154,18 @@ export default function App() {
       });
     }
 
-    return () => {
-      cancelled = true;
+    const handleSyncOnReturn = () => {
+      if (document.visibilityState === "visible") {
+        syncCafeMenu(route.cafeSlug);
+      }
     };
-  }, [route.view, route.cafeSlug, route.tableLabel]);
+    window.addEventListener("focus", handleSyncOnReturn);
+    document.addEventListener("visibilitychange", handleSyncOnReturn);
+    return () => {
+      window.removeEventListener("focus", handleSyncOnReturn);
+      document.removeEventListener("visibilitychange", handleSyncOnReturn);
+    };
+  }, [route.view, route.cafeSlug, route.tableLabel, syncCafeMenu]);
 
   // Wake-up reminder only when returning to an already-open tab after eating
   // (15 min – 3 hr window, once per unrated Order Sheet session — never on fresh open)
@@ -434,6 +453,7 @@ export default function App() {
           soundEnabled={soundEnabled}
           onToggleSound={handleToggleSound}
           bookingEnabled={cafeMeta.bookingEnabled}
+          tagline={cafeMeta.tagline}
         />
 
         <main className="main-stage">

@@ -222,6 +222,7 @@ app.get("/menu/:slug", async (c) => {
     };
   });
 
+  c.header("Cache-Control", "no-store, max-age=0");
   return c.json({
     cafe: {
       id: cafe.id,
@@ -770,6 +771,7 @@ app.get("/admin/:slug/dashboard", requireAdmin, async (c) => {
     analytics[ev.event_type] = ev.total;
   }
 
+  c.header("Cache-Control", "no-store, max-age=0");
   return c.json({
     cafe: {
       slug: cafe.slug,

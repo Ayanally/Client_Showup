@@ -26,6 +26,7 @@ export default function Header({
   soundEnabled,
   onToggleSound,
   bookingEnabled = false,
+  tagline = "Stop paying the wait tax.",
 }) {
   const visibleLinks = bookingEnabled
     ? DRAWER_LINKS
@@ -55,7 +56,7 @@ export default function Header({
           </span>
           <span className="brand-copy">
             <span className="brand-name">One4All</span>
-            <span className="brand-tagline">Stop paying the wait tax.</span>
+            <span className="brand-tagline">{tagline || "Stop paying the wait tax."}</span>
           </span>
         </button>
 
@@ -104,7 +105,7 @@ export default function Header({
             </span>
             <div>
               <p className="nav-drawer-title">One4All</p>
-              <p className="nav-drawer-subtitle">Stop paying the wait tax.</p>
+              <p className="nav-drawer-subtitle">{tagline || "Stop paying the wait tax."}</p>
             </div>
           </div>
           <button
